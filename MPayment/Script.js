@@ -21,7 +21,7 @@
         </div>
         <div id="copyNotification">Chave PIX copiada!</div>
       `;
-      body.innerHTML += modalHTML;
+      document.body.insertAdjacentHTML("beforeend", modalHTML);
 
       const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwPXlgv795gYZZIXU8oi56a-yd4iQZ_5BGGYpQP_LK9jJFfBEY83uZ8qluXEDJncBjtKA/exec';
       const PAYMENT_STORAGE_KEY = 'pixPayment';
