@@ -28,12 +28,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const EXPIRATION_TIME = 15 * 60 * 1000;
 
   let paymentId;
+  let pollingInterval = null;
 
   window.openPaymentModal = function() {
     const savedPayment = getSavedPayment();
     if (savedPayment && Date.now() - savedPayment.timestamp < EXPIRATION_TIME) {
       loadSavedPayment(savedPayment);
-      checkPaymentStatus(savedPayment.paymentId);
+      startPolling(savedPayment.paymentId);
     } else {
       openModal();
       createPayment();
@@ -47,6 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function closeModal() {
     document.getElementById('paymentModal').style.display = 'none';
+    stopPolling();
     resetModalContent();
   }
 
@@ -97,7 +99,22 @@ document.addEventListener('DOMContentLoaded', () => {
     pixKey.textContent = data.qrCodePix;
     pixKeySection.style.display = 'block';
     openModal();
-    document.getElementById('status').textContent = 'Pagamento pendente!';
+    document.getElementById('status').textContent = 'Pagamento pendente! Aguardando confirmação...';
+  }
+
+  function startPolling(id) {
+    stopPolling();
+    paymentId = id;
+    // Verifica imediatamente e depois a cada 3 segundos
+    checkPaymentStatus(paymentId);
+    pollingInterval = setInterval(() => checkPaymentStatus(paymentId), 3000);
+  }
+
+  function stopPolling() {
+    if (pollingInterval) {
+      clearInterval(pollingInterval);
+      pollingInterval = null;
+    }
   }
 
   async function createPayment() {
@@ -129,9 +146,8 @@ document.addEventListener('DOMContentLoaded', () => {
         pixKey.textContent = codigoPix || '';
         pixKeySection.style.display = 'block';
         spinner.style.display = 'none';
-        statusElement.textContent = 'Pagamento gerado com sucesso!';
-        paymentId = data.paymentId;
-        checkPaymentStatus(paymentId);
+        statusElement.textContent = 'Pagamento gerado! Aguardando confirmação...';
+        startPolling(data.paymentId);
       } else {
         spinner.style.display = 'none';
         statusElement.textContent = `Erro: ${data.error || data.message || 'não foi possível gerar o PIX'}`;
@@ -150,21 +166,26 @@ document.addEventListener('DOMContentLoaded', () => {
       if (data.success) {
         const status = String(data.status || '').toUpperCase();
         if (status === 'PAID' || status === 'APPROVED') {
+          stopPolling();
           showSuccessMessage();
           localStorage.setItem('privilegeAccess', 'true');
           localStorage.removeItem(PAYMENT_STORAGE_KEY);
           window.dispatchEvent(new Event('sb-paid'));
+          // Força o desbloqueio imediato sem precisar atualizar
+          if (typeof window.unlockPalpites === 'function') {
+            window.unlockPalpites();
+          }
         } else if (status === 'PENDING' || status === 'IN_PROCESS') {
-          setTimeout(() => checkPaymentStatus(paymentId), 5000);
+          document.getElementById('status').textContent = 'Aguardando pagamento...';
         } else {
+          stopPolling();
           localStorage.removeItem(PAYMENT_STORAGE_KEY);
-          document.getElementById('statusMessage').textContent = `Status do pagamento: ${data.statusDetail || status}`;
+          document.getElementById('statusMessage').textContent = `Status: ${data.statusDetail || status}`;
         }
-      } else {
-        document.getElementById('statusMessage').textContent = `Erro: ${data.error || data.message || 'falha ao consultar'}`;
       }
     } catch (error) {
-      document.getElementById('statusMessage').textContent = `Erro na conexão: ${error.message}`;
+      // Continua tentando mesmo se der erro de rede
+      console.log('Erro na consulta, tentando novamente...', error.message);
     }
   }
 
@@ -172,6 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('modalInnerContent').innerHTML = `
       <img id="successIcon" src="MPayment/BuyOK.png" alt="Pagamento realizado com sucesso">
       <h2>Pagamento realizado com sucesso!</h2>
+      <p>Os palpites foram liberados.</p>
       <a class="closeModal">Fechar</a>
     `;
     bindModalEvents();
