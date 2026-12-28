@@ -1,59 +1,32 @@
-// Atualize o nome do cache sempre que modificar arquivos
-const CACHE_NAME = 'AcertosClub-v1';
+const CACHE_NAME = "SuperBancas-v2";
 
 const urlsToCache = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/script.js',
-  '/manifest.json',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
-  '/icons/compartilhar.png',
-  '/icons/resultado.png',
-  '/icons/jogar.png',
-  '/icons/palpite.png',
-  '/icons/LotoHack.png',
-  '/icons/favicon.png',
-  '/icons/favicon.ico',
-  '/icons/favicon.svg',
-  // Externos se necessário:
-  'https://rafaeldantasl.github.io/LotoHack/palpites.js',
-  'https://rafaeldantasl.github.io/LotoHack/resultados.js'
+  "/",
+  "/index.html",
+  "/styles.css",
+  "/script.js",
+  "/palpites.js",
+  "/manifest.json",
+  "/icons/favicon.ico",
+  "/icons/favicon.svg",
 ];
 
-// Instala o service worker e adiciona os arquivos ao cache
-self.addEventListener('install', event => {
-  self.skipWaiting(); // ativa imediatamente
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(urlsToCache))
-      .catch(err => console.error('Erro ao cachear arquivos:', err))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(urlsToCache)).catch(() => {}),
   );
 });
 
-// Ativa o novo service worker e remove caches antigos
-self.addEventListener('activate', event => {
-  clients.claim(); // assume controle imediato das páginas
+self.addEventListener("activate", (event) => {
+  clients.claim();
   event.waitUntil(
-    caches.keys().then(cacheNames => {
-      return Promise.all(
-        cacheNames.map(cacheName => {
-          if (cacheName !== CACHE_NAME) {
-            console.log('Excluindo cache antigo:', cacheName);
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    })
+    caches.keys().then((nomes) =>
+      Promise.all(nomes.filter((nome) => nome !== CACHE_NAME).map((nome) => caches.delete(nome))),
+    ),
   );
 });
 
-// Intercepta requisições e usa cache se disponível
-self.addEventListener('fetch', event => {
-  event.respondWith(
-    caches.match(event.request).then(response => {
-      return response || fetch(event.request);
-    })
-  );
+self.addEventListener("fetch", (event) => {
+  event.respondWith(caches.match(event.request).then((resposta) => resposta || fetch(event.request)));
 });

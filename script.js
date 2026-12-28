@@ -1,603 +1,331 @@
-document.addEventListener('DOMContentLoaded', function () {
-    // Seleção de elementos do DOM
-    const elements = {
-        palpiteIcon: document.getElementById('palpiteIcon'),
-        compartilharIcon: document.getElementById('compartilharIcon'),
-        hamburgerMenu: document.getElementById('hamburgerMenu'),
-        expandMenu: document.getElementById('expandMenu'),
-        contatoLink: document.getElementById('contatoLink'),
-        instalarAppLink: document.getElementById('instalarAppLink'),
-        minIcon: document.getElementById('minIcon'),
-        mIcon: document.getElementById('mIcon'),
-        minassIcon: document.getElementById('minassIcon'),
-        minassSection: document.getElementById('minassSection'),
-        minasIcon: document.getElementById('minasIcon'),
-        minasSection: document.getElementById('minasSection'),
-        minaIcon: document.getElementById('minaIcon'),
-        minaSection: document.getElementById('minaSection'),
-        modoPalpiteSection: document.getElementById('modoPalpite'),
-        mostrarPalpiteBtn: document.getElementById('mostrarPalpiteBtn'),
-        dropdownPalpite: document.getElementById('dropdownPalpite'),
-        palpiteConteudoDiv: document.getElementById('palpiteConteudo'),
-        comoFuncionaSection: document.getElementById('comoFunciona'),
-        politicasPrivacidadeSection: document.getElementById('politicasPrivacidade'),
-        termosServicoSection: document.getElementById('termosServico'),
-        sobreSection: document.getElementById('sobre')
+const META = {
+  "BAHIA MALUCA": { uf: "BA", horario: "10h · 12h · 19h" },
+  BAHIA: { uf: "BA", horario: "12h · 19h" },
+  LOTECE: { uf: "CE", horario: "19h" },
+  "LOOK/GOIAS": { uf: "GO", horario: "07h · 11h · 18h" },
+  LOTEP: { uf: "PB", horario: "12h45 · 15h45 · 18h" },
+  "PT RIO": { uf: "RJ", horario: "09h20 · 16h · 18h20" },
+  "PT SP": { uf: "SP", horario: "08h · 10h · 12h · 13h · 17h" },
+};
+
+const GRUPOS = ["Avestruz","Águia","Burro","Borboleta","Cachorro","Cabra","Carneiro","Camelo","Cobra","Coelho","Cavalo","Elefante","Galo","Gato","Jacaré","Leão","Macaco","Porco","Pavão","Peru","Touro","Tigre","Urso","Veado","Vaca"];
+
+const BANCAS = [
+  { id: "brasileira", sigla: "BB", nome: "Banca Brasileira", resumo: "Depósito via Pix e acesso pelo celular.", href: "https://app.bancabrasileira.com.br/pr/J2AWPe67", notas: ["Pix", "Celular"] },
+  { id: "tiger", sigla: "TC", nome: "Tiger Club", resumo: "Jogos online e pagamento rápido.", href: "https://app.tigersclub.vip/pr/cmDAwXiS", notas: ["Pix", "Suporte da banca"] },
+  { id: "aguia", sigla: "AO", nome: "Águia Oficial", resumo: "Banca digital com interface de celular.", href: "https://app.aguiaoficial.com/pr/stBCno8r", notas: ["Pix", "Acesso direto"] },
+  { id: "feiticeira", sigla: "FE", nome: "Feiticeira", resumo: "Navegação direta e pagamento instantâneo.", href: "https://app.feiticeira.club/pr/PRBJ9rmd", notas: ["Pix", "Sem instalação"] },
+  { id: "acertos", sigla: "AC", nome: "Acertos Club", resumo: "Jogos e palpites, com cotação do próprio clube.", href: "https://app.acertos.online/pr/qcGoRMK0", notas: ["Pix", "Cotações do parceiro"] },
+];
+
+const nomes = Object.keys(typeof palpites === "object" && palpites ? palpites : {});
+let loteria = localStorage.getItem("sb.loteria");
+if (!nomes.includes(loteria)) loteria = nomes.includes("PT RIO") ? "PT RIO" : nomes[0];
+let filtro = "todos";
+let modo = "milhar";
+let gradePronta = null;
+let bancaAberta = null;
+
+function temAcesso() {
+  return localStorage.getItem("privilegeAccess") === "true";
+}
+
+function grupoDaDezena(dezena) {
+  const n = dezena === 0 ? 25 : Math.ceil(dezena / 4);
+  return { n, nome: GRUPOS[n - 1] };
+}
+
+function faixa(n) {
+  if (n === 25) return "97–00";
+  const start = (n - 1) * 4 + 1;
+  const p = (x) => String(x).padStart(2, "0");
+  return p(start) + "–" + p(start + 3);
+}
+
+function parseHits(frases) {
+  return (frases || []).map((frase, index) => {
+    const partes = frase.split("\n");
+    const corpo = partes[1] || frase;
+    const match = corpo.match(/Deu (Milhar|Centena|Dezena), Palpite (\d+) no (\d+º Prêmio)/);
+    return {
+      id: index,
+      kind: match ? match[1] : "Dezena",
+      number: match ? match[2] : "—",
+      prize: match ? match[3] : "",
+      context: (partes[0] || frase).replace(/\s+/g, " ").trim(),
     };
+  });
+}
 
-    // Verificar se todos os elementos foram encontrados
-    for (const [key, value] of Object.entries(elements)) {
-        if (!value) {
-            console.error(`Elemento ${key} não encontrado no DOM`);
-        }
-    }
+function montar(nome) {
+  const base = palpites[nome];
+  const milhares = [...new Set(base.palpites)];
+  const centenas = [...new Set(milhares.map((n) => n.slice(1)))];
+  const dezenas = [...new Set(milhares.map((n) => n.slice(2)))];
+  const counts = new Map();
+  base.palpites.forEach((milhar) => {
+    const dezena = Number.parseInt(milhar.slice(-2), 10);
+    if (Number.isNaN(dezena)) return;
+    const g = grupoDaDezena(dezena);
+    counts.set(g.n, (counts.get(g.n) || 0) + 1);
+  });
+  const grupos = [...counts.entries()]
+    .filter(([, c]) => c >= 2)
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .map(([n, count]) => ({ n, nome: GRUPOS[n - 1], count, faixa: faixa(n) }));
+  return { milhares, centenas, dezenas, grupos, hits: parseHits(base.frases) };
+}
 
-    // Atribuir elementos às variáveis
-    const { palpiteIcon, compartilharIcon, hamburgerMenu, expandMenu, contatoLink, instalarAppLink,
-            minIcon, mIcon, minassIcon, minassSection, minasIcon, minasSection, minaIcon, minaSection,
-            modoPalpiteSection, mostrarPalpiteBtn, dropdownPalpite, palpiteConteudoDiv,
-            comoFuncionaSection, politicasPrivacidadeSection, termosServicoSection, sobreSection } = elements;
+function mostrarVista(id) {
+  ["palpites", "bancas", "metodo", "sobre"].forEach((nome) => {
+    const el = document.getElementById("vista-" + nome);
+    if (el) el.hidden = nome !== id;
+  });
+  document.querySelectorAll("[data-vista]").forEach((btn) => {
+    btn.classList.toggle("ativo", btn.getAttribute("data-vista") === id);
+  });
+  if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+}
 
-    // Chaves do localStorage
-    const localStorageModeKey = 'appMode';
-    const localStorageNameKey = 'lastSelectedName';
-
-    // Estado atual
-    let currentMode = 'Palpite';
-    let deferredPrompt;
-
-    // Função para esconder todas as seções
-    function hideAllSections() {
-        modoPalpiteSection.classList.add('hidden');
-        comoFuncionaSection.classList.add('hidden');
-        politicasPrivacidadeSection.classList.add('hidden');
-        termosServicoSection.classList.add('hidden');
-        sobreSection.classList.add('hidden');
-        minSection.classList.add('hidden');
-        mSection.classList.add('hidden');
-        minassSection.classList.add('hidden');
-        minasSection.classList.add('hidden');
-        minaSection.classList.add('hidden');
-    }
-
-    // Função para exibir a seção selecionada
-    function showSection(section) {
-        if (section) {
-            hideAllSections();
-            section.classList.remove('hidden');
-        } else {
-            console.error('Seção não encontrada');
-        }
-    }
-
-    // Função para definir o ícone ativo
-    function setActiveIcon(activeIcon) {
-        if (activeIcon) {
-            [minIcon, mIcon, minassIcon, minasIcon, minaIcon, palpiteIcon, compartilharIcon].forEach(icon => {
-                if (icon) icon.classList.remove('active');
-            });
-            activeIcon.classList.add('active');
-        }
-    }
-
-    // Função para abrir opções de compartilhamento
-    function abrirOpcoesCompartilhamento() {
-        if (navigator.share) {
-            navigator.share({
-                title: document.title,
-                text: 'Aumente suas chances de ganhar no Jogo do Bicho com os melhores palpites e estatísticas certeiras! Confira agora dicas valiosas para fazer sua próxima aposta vencedora!',
-                url: window.location.href
-            }).then(() => {
-                console.log('Compartilhamento bem-sucedido');
-            }).catch((error) => {
-                console.log('Compartilhamento cancelado ou erro:', error);
-            });
-        } else {
-            alert('Compartilhamento não suportado neste navegador.');
-        }
-    }
-
-    // Função para popular o dropdown de palpite
-    function populateDropdownPalpite() {
-        if (!dropdownPalpite) return;
-        dropdownPalpite.innerHTML = '<option value="" disabled selected>Escolha uma loteria</option>';
-        if (!palpites || typeof palpites !== 'object') {
-            console.error('Variável palpites não definida ou inválida');
-            dropdownPalpite.innerHTML += '<option value="" disabled>Dados indisponíveis.</option>';
-            return;
-        }
-        Object.keys(palpites).forEach(nome => {
-            const option = document.createElement('option');
-            option.value = nome;
-            option.textContent = nome;
-            dropdownPalpite.appendChild(option);
-        });
-        const lastSelectedName = localStorage.getItem(localStorageNameKey);
-        if (lastSelectedName && palpites[lastSelectedName]) {
-            dropdownPalpite.value = lastSelectedName;
-            exibirFrasesPalpitePorCategoria(lastSelectedName);
-        }
-    }
-
-    // Evento para os ícones
-    if (minIcon) {
-        minIcon.addEventListener('click', function (event) {
-            event.preventDefault();
-            console.log('minIcon clicado');
-            setActiveIcon(minIcon);
-            showSection(minSection);
-        });
-    }
-
-    if (mIcon) {
-        mIcon.addEventListener('click', function (event) {
-            event.preventDefault();
-            console.log('mIcon clicado');
-            setActiveIcon(mIcon);
-            showSection(mSection);
-        });
-    }
-
-    if (minassIcon) {
-        minassIcon.addEventListener('click', function (event) {
-            event.preventDefault();
-            console.log('minassIcon clicado');
-            setActiveIcon(minassIcon);
-            showSection(minassSection);
-        });
-    }
-
-    if (minasIcon) {
-        minasIcon.addEventListener('click', function (event) {
-            event.preventDefault();
-            console.log('minasIcon clicado');
-            setActiveIcon(minasIcon);
-            showSection(minasSection);
-        });
-    }
-
-    if (minaIcon) {
-        minaIcon.addEventListener('click', function (event) {
-            event.preventDefault();
-            console.log('minaIcon clicado');
-            setActiveIcon(minaIcon);
-            showSection(minaSection);
-        });
-    }
-
-    if (palpiteIcon) {
-        palpiteIcon.addEventListener('click', function (event) {
-            event.preventDefault();
-            console.log('palpiteIcon clicado');
-            currentMode = 'Palpite';
-            localStorage.setItem(localStorageModeKey, 'Palpite');
-            setActiveIcon(palpiteIcon);
-            showSection(modoPalpiteSection);
-            populateDropdownPalpite();
-        });
-    }
-
-    if (compartilharIcon) {
-        compartilharIcon.addEventListener('click', function (event) {
-            event.preventDefault();
-            console.log('compartilharIcon clicado');
-            abrirOpcoesCompartilhamento();
-        });
-    }
-
-    // Função para exibir as frases nas abas em formato de cards
-    function exibirFrasesPalpitePorCategoria(nome) {
-        const milharDiv = document.getElementById('milhar');
-        const centenaDiv = document.getElementById('centena');
-        const dezenaDiv = document.getElementById('dezena');
-        if (!milharDiv || !centenaDiv || !dezenaDiv) return;
-
-        milharDiv.innerHTML = '';
-        centenaDiv.innerHTML = '';
-        dezenaDiv.innerHTML = '';
-
-        let milharCount = 0;
-        let centenaCount = 0;
-        let dezenaCount = 0;
-
-        if (!palpites || !palpites[nome] || !palpites[nome].frases) {
-            console.error(`Dados de palpites para ${nome} não disponíveis`);
-            return;
-        }
-
-        palpites[nome].frases.forEach(frase => {
-            const card = document.createElement('div');
-            card.classList.add('frase-palpite-card');
-            const p = document.createElement('p');
-            p.textContent = frase;
-            card.appendChild(p);
-
-            if (frase.includes('Milhar')) {
-                milharDiv.appendChild(card);
-                milharCount++;
-            } else if (frase.includes('Centena')) {
-                centenaDiv.appendChild(card);
-                centenaCount++;
-            } else if (frase.includes('Dezena')) {
-                dezenaDiv.appendChild(card);
-                dezenaCount++;
-            }
-        });
-
-        const milharCountEl = document.getElementById('milharCount');
-        const centenaCountEl = document.getElementById('centenaCount');
-        const dezenaCountEl = document.getElementById('dezenaCount');
-        if (milharCountEl) milharCountEl.textContent = milharCount;
-        if (centenaCountEl) centenaCountEl.textContent = centenaCount;
-        if (dezenaCountEl) dezenaCountEl.textContent = dezenaCount;
-
-        const acertosPrevisoesTitulo = document.getElementById('acertosPrevisoesTitulo');
-        const palpiteAbas = document.getElementById('palpiteAbas');
-        if (acertosPrevisoesTitulo) acertosPrevisoesTitulo.classList.remove('hidden');
-        if (palpiteAbas) palpiteAbas.classList.remove('hidden');
-    }
-
-    // Função para controlar a troca de abas
-    document.querySelectorAll('.tab-link').forEach(link => {
-        link.addEventListener('click', function (e) {
-            e.preventDefault();
-            document.querySelectorAll('.tab-link').forEach(tab => tab.classList.remove('active'));
-            document.querySelectorAll('.tab-content').forEach(content => content.classList.add('hidden'));
-            this.classList.add('active');
-            const tabId = this.getAttribute('data-tab');
-            const tabContent = document.getElementById(tabId);
-            if (tabContent) tabContent.classList.remove('hidden');
-            const tabList = document.querySelector('.tab-list');
-            if (tabList) {
-                tabList.classList.remove('active-milhar', 'active-centena', 'active-dezena');
-                if (tabId === 'milhar') {
-                    tabList.classList.add('active-milhar');
-                } else if (tabId === 'centena') {
-                    tabList.classList.add('active-centena');
-                } else if (tabId === 'dezena') {
-                    tabList.classList.add('active-dezena');
-                }
-            }
-        });
+function desenharLoterias() {
+  const box = document.getElementById("loterias");
+  box.innerHTML = "";
+  nomes.forEach((nome) => {
+    const info = META[nome] || { uf: "", horario: "" };
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "loteria" + (nome === loteria ? " ativa" : "");
+    btn.innerHTML = '<span class="uf">' + info.uf + '</span><span class="nome"></span><span class="hora"></span>';
+    btn.querySelector(".nome").textContent = nome;
+    btn.querySelector(".hora").textContent = info.horario;
+    btn.addEventListener("click", () => {
+      loteria = nome;
+      localStorage.setItem("sb.loteria", nome);
+      gradePronta = null;
+      filtro = "todos";
+      modo = "milhar";
+      render();
     });
+    box.appendChild(btn);
+  });
+}
 
-    const tabelaGrupos = {
-        1: { nome: 'Avestruz', emoji: '🦩' },
-        2: { nome: 'Águia', emoji: '🦅' },
-        3: { nome: 'Burro', emoji: '🐴' },
-        4: { nome: 'Borboleta', emoji: '🦋' },
-        5: { nome: 'Cachorro', emoji: '🐶' },
-        6: { nome: 'Cabra', emoji: '🐐' },
-        7: { nome: 'Carneiro', emoji: '🐏' },
-        8: { nome: 'Camelo', emoji: '🐫' },
-        9: { nome: 'Cobra', emoji: '🐍' },
-        10: { nome: 'Coelho', emoji: '🐰' },
-        11: { nome: 'Cavalo', emoji: '🐎' },
-        12: { nome: 'Elefante', emoji: '🐘' },
-        13: { nome: 'Galo', emoji: '🐓' },
-        14: { nome: 'Gato', emoji: '🐱' },
-        15: { nome: 'Jacaré', emoji: '🐊' },
-        16: { nome: 'Leão', emoji: '🦁' },
-        17: { nome: 'Macaco', emoji: '🐒' },
-        18: { nome: 'Porco', emoji: '🐖' },
-        19: { nome: 'Pavão', emoji: '🦚' },
-        20: { nome: 'Peru', emoji: '🦃' },
-        21: { nome: 'Touro', emoji: '🐂' },
-        22: { nome: 'Tigre', emoji: '🐯' },
-        23: { nome: 'Urso', emoji: '🐻' },
-        24: { nome: 'Veado', emoji: '🦌' },
-        25: { nome: 'Vaca', emoji: '🐄' }
-    };
+function copiar(texto, btn) {
+  navigator.clipboard.writeText(texto).then(() => {
+    if (!btn) return;
+    btn.classList.add("copiado");
+    setTimeout(() => btn.classList.remove("copiado"), 1200);
+  }).catch(() => {});
+}
 
-    function exibirPalpitesComLoading(nome) {
-        if (!palpiteConteudoDiv) return;
-        palpiteConteudoDiv.innerHTML = '';
-        const loader = document.createElement('div');
-        loader.classList.add('loader');
-        palpiteConteudoDiv.appendChild(loader);
-        setTimeout(() => {
-            loader.remove();
-            const fraseP = document.createElement('p');
-            fraseP.textContent = `Aposte os números abaixo na loteria ${nome}.`;
-            fraseP.classList.add('frase-palpite');
-            palpiteConteudoDiv.appendChild(fraseP);
-            const botoesCategorias = document.createElement('div');
-            botoesCategorias.classList.add('botoes-categorias');
-            function criarBotao(texto, categoriaId) {
-                const botao = document.createElement('button');
-                botao.textContent = texto;
-                botao.addEventListener('click', () => {
-                    mostrarCategoria(categoriaId);
-                    document.querySelectorAll('.botoes-categorias button').forEach(b => b.classList.remove('ativo'));
-                    botao.classList.add('ativo');
-                });
-                return botao;
-            }
-            const botaoMilhar = criarBotao('M/MC', 'Milhar');
-            const botaoCentena = criarBotao('C', 'Centena');
-            const botaoDezena = criarBotao('D', 'Dezena');
-            const botaoGrupo = criarBotao('G', 'Grupo');
-            botoesCategorias.append(botaoMilhar, botaoCentena, botaoDezena, botaoGrupo);
-            palpiteConteudoDiv.appendChild(botoesCategorias);
-            const dadosPalpite = palpites[nome];
-            if (!dadosPalpite) {
-                palpiteConteudoDiv.textContent = 'Dados indisponíveis.';
-                return;
-            }
-            const milhares = [...new Set(dadosPalpite.palpites)];
-            const centenas = [...new Set(milhares.map(num => num.slice(1)))];
-            const dezenas = [...new Set(milhares.map(num => num.slice(2)))];
-            const grupos = gerarGruposFrequentes(dadosPalpite.palpites);
-            criarSecaoPalpite(milhares, 'Milhar');
-            criarSecaoPalpite(centenas, 'Centena');
-            criarSecaoPalpite(dezenas, 'Dezena');
-            criarSecaoPalpite(grupos, 'Grupo');
-            mostrarCategoria('Milhar');
-            botaoMilhar.classList.add('ativo');
-        }, 2000);
-    }
-
-    function mostrarCategoria(categoria) {
-        document.querySelectorAll('.cards-container').forEach(div => {
-            div.style.display = 'none';
-        });
-        const categoriaDiv = document.getElementById(`secao-${categoria}`);
-        if (categoriaDiv) categoriaDiv.style.display = 'flex';
-    }
-
-    function criarSecaoPalpite(numeros, id) {
-        const sectionDiv = document.createElement('div');
-        sectionDiv.classList.add('cards-container');
-        sectionDiv.id = `secao-${id}`;
-        numeros.forEach(numero => {
-            const cardDiv = document.createElement('div');
-            cardDiv.classList.add('card-palpite');
-            cardDiv.textContent = numero;
-            sectionDiv.appendChild(cardDiv);
-        });
-        sectionDiv.style.display = 'none';
-        palpiteConteudoDiv.appendChild(sectionDiv);
-    }
-
-    function gerarGruposFrequentes(palpites) {
-        const grupoContagem = {};
-        palpites.forEach(num => {
-            const grupoNum = Math.ceil(parseInt(num.slice(2)) / 4);
-            if (tabelaGrupos[grupoNum]) {
-                grupoContagem[grupoNum] = (grupoContagem[grupoNum] || 0) + 1;
-            }
-        });
-        return Object.entries(grupoContagem)
-            .filter(([_, count]) => count >= 2)
-            .map(([grupoNum, _]) => `${grupoNum} - ${tabelaGrupos[grupoNum].nome} ${tabelaGrupos[grupoNum].emoji}`);
-    }
-
-    function exibirMensagemFlutuante(mensagem) {
-        const fundoDiv = document.createElement('div');
-        fundoDiv.style.position = 'fixed';
-        fundoDiv.style.top = '0';
-        fundoDiv.style.left = '0';
-        fundoDiv.style.width = '100%';
-        fundoDiv.style.height = '100%';
-        fundoDiv.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
-        fundoDiv.style.zIndex = '999';
-        fundoDiv.style.backdropFilter = 'blur(5px)';
-        fundoDiv.style.display = 'flex';
-        fundoDiv.style.justifyContent = 'center';
-        fundoDiv.style.alignItems = 'center';
-        const mensagemDiv = document.createElement('div');
-        mensagemDiv.style.padding = '15px';
-        mensagemDiv.style.width = '300px';
-        mensagemDiv.style.backgroundColor = '#333';
-        mensagemDiv.style.color = '#fff';
-        mensagemDiv.style.borderRadius = '8px';
-        mensagemDiv.style.boxShadow = '0 4px 8px rgba(0, 0, 0, 0.3)';
-        mensagemDiv.style.zIndex = '1000';
-        mensagemDiv.style.position = 'relative';
-        mensagemDiv.innerHTML = `<p>${mensagem}</p>`;
-        const okBtn = document.createElement('button');
-        okBtn.textContent = 'OK';
-        okBtn.style.marginTop = '10px';
-        okBtn.style.padding = '5px 10px';
-        okBtn.style.background = '#ffdd57';
-        okBtn.style.color = '#333';
-        okBtn.style.border = 'none';
-        okBtn.style.borderRadius = '5px';
-        okBtn.style.cursor = 'pointer';
-        okBtn.addEventListener('click', () => {
-            fundoDiv.remove();
-            document.body.classList.remove('no-scroll');
-        });
-        mensagemDiv.appendChild(okBtn);
-        fundoDiv.appendChild(mensagemDiv);
-        document.body.appendChild(fundoDiv);
-        document.body.classList.add('no-scroll');
-    }
-
-    const style = document.createElement('style');
-    style.innerHTML = `
-        .no-scroll {
-            overflow: hidden;
-        }
-    `;
-    document.head.appendChild(style);
-
-    function alert(mensagem) {
-        exibirMensagemFlutuante(mensagem);
-    }
-
-    if (mostrarPalpiteBtn) {
-        mostrarPalpiteBtn.addEventListener('click', function () {
-            const selectedName = dropdownPalpite.value;
-            if (!selectedName) {
-                alert("Por favor, selecione uma loteria primeiro.");
-                return;
-            }
-            if (!palpites || !palpites[selectedName]) {
-                alert("Dados para a loteria selecionada não estão disponíveis.");
-                return;
-            }
-            if (canShowPalpite()) {
-                exibirPalpitesComLoading(selectedName);
-            } else {
-                createModal();
-            }
-        });
-    }
-
-    if (dropdownPalpite) {
-        dropdownPalpite.addEventListener('change', function () {
-            const selectedName = this.value;
-            localStorage.setItem(localStorageNameKey, selectedName);
-            exibirFrasesPalpitePorCategoria(selectedName);
-            palpiteConteudoDiv.innerHTML = '';
-        });
-    }
-
-    function canShowPalpite() {
-        const hasPrivilege = localStorage.getItem('privilegeAccess') === 'true';
-        return hasPrivilege;
-    }
-
-    function checkPrivilegeAccess() {
-        const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('access') === 'privileged') {
-            localStorage.setItem('privilegeAccess', 'true');
-            const newUrl = window.location.origin + window.location.pathname;
-            window.history.replaceState({}, document.title, newUrl);
-        }
-    }
-
-    function mostrarMensagemFlutuante() {
-        const hasPrivilege = localStorage.getItem('privilegeAccess') === 'true';
-        if (!hasPrivilege) {
-            const mensagemFlutuante = document.getElementById('mensagemFlutuante');
-            if (mensagemFlutuante) mensagemFlutuante.classList.remove('hidden');
-        }
-    }
-
-    function fecharMensagemFlutuante() {
-        const mensagemFlutuante = document.getElementById('mensagemFlutuante');
-        if (mensagemFlutuante) mensagemFlutuante.classList.add('hidden');
-    }
-
-    if (fecharMensagemBtn) {
-        fecharMensagemBtn.addEventListener('click', fecharMensagemFlutuante);
-    }
-
-    setTimeout(mostrarMensagemFlutuante, 30000);
-
-    checkPrivilegeAccess();
-
-    if (hamburgerMenu) {
-        hamburgerMenu.addEventListener('click', function () {
-            if (expandMenu) {
-                expandMenu.classList.toggle('hidden');
-                expandMenu.classList.toggle('active');
-            }
-        });
-    }
-
-    function fecharMenuAoRolar() {
-        if (expandMenu && expandMenu.classList.contains('active')) {
-            expandMenu.classList.remove('active');
-            expandMenu.classList.add('hidden');
-        }
-    }
-
-    window.addEventListener('scroll', fecharMenuAoRolar);
-
-    if (expandMenu) {
-        expandMenu.addEventListener('click', function (event) {
-            if (event.target.tagName === 'A') {
-                const sectionId = event.target.getAttribute('data-section');
-                if (sectionId) {
-                    const section = document.getElementById(sectionId);
-                    if (section) {
-                        showSection(section);
-                    }
-                }
-                expandMenu.classList.add('hidden');
-                expandMenu.classList.remove('active');
-            }
-        });
-    }
-
-    if (contatoLink) {
-        contatoLink.addEventListener('click', function (event) {
-            event.preventDefault();
-            window.open('https://www.instagram.com/acertosonline/', '_blank');
-            if (expandMenu) {
-                expandMenu.classList.add('hidden');
-                expandMenu.classList.remove('active');
-            }
-        });
-    }
-
-    if (instalarAppLink) {
-        instalarAppLink.addEventListener('click', function (event) {
-            event.preventDefault();
-            instalarApp();
-            if (expandMenu) {
-                expandMenu.classList.add('hidden');
-                expandMenu.classList.remove('active');
-            }
-        });
-    }
-
-    function instalarApp() {
-        if (deferredPrompt) {
-            deferredPrompt.prompt();
-            deferredPrompt.userChoice.then((choiceResult) => {
-                if (choiceResult.outcome === 'accepted') {
-                    console.log('Usuário aceitou a instalação do App');
-                } else {
-                    console.log('Usuário recusou a instalação do App');
-                }
-                deferredPrompt = null;
-            });
-        } else {
-            alert('A funcionalidade de instalação não está disponível no seu navegador.');
-        }
-    }
-
-    if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-            navigator.serviceWorker.register('/service-worker.js')
-                .then(registration => {
-                    console.log('ServiceWorker registrado com sucesso:', registration.scope);
-                })
-                .catch(error => {
-                    console.log('Falha ao registrar ServiceWorker:', error);
-                });
-        });
-    }
-
-    window.addEventListener('beforeinstallprompt', (e) => {
-        e.preventDefault();
-        deferredPrompt = e;
+function desenharGrade() {
+  const box = document.getElementById("grade");
+  const botao = document.getElementById("montar");
+  botao.textContent = temAcesso() ? "Montar palpite" : "Desbloquear · R$ 18,00";
+  if (!gradePronta) {
+    box.innerHTML = '<p class="vazio"></p>';
+    box.querySelector("p").textContent = temAcesso()
+      ? "Toque em montar palpite para abrir milhar, centena, dezena e grupo."
+      : "A grade de números abre depois do PIX de R$ 18,00. O histórico abaixo continua visível.";
+    return;
+  }
+  const mapa = { milhar: gradePronta.milhares, centena: gradePronta.centenas, dezena: gradePronta.dezenas };
+  const modos = [
+    ["milhar", "Milhar", gradePronta.milhares.length],
+    ["centena", "Centena", gradePronta.centenas.length],
+    ["dezena", "Dezena", gradePronta.dezenas.length],
+    ["grupo", "Grupo", gradePronta.grupos.length],
+  ];
+  box.innerHTML = '<div class="barra-modos"><div class="modos" id="modos"></div></div>';
+  const modosEl = box.querySelector("#modos");
+  modos.forEach(([id, label, qtd]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip" + (modo === id ? " ativo" : "");
+    b.textContent = label + " " + qtd;
+    b.addEventListener("click", () => { modo = id; desenharGrade(); });
+    modosEl.appendChild(b);
+  });
+  if (modo !== "grupo") {
+    const copiarLista = document.createElement("button");
+    copiarLista.type = "button";
+    copiarLista.className = "btn secundario";
+    copiarLista.textContent = "Copiar lista";
+    copiarLista.addEventListener("click", () => copiar(mapa[modo].join("\n"), copiarLista));
+    box.querySelector(".barra-modos").appendChild(copiarLista);
+    const ul = document.createElement("ul");
+    ul.className = "numeros";
+    mapa[modo].forEach((numero) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = numero;
+      b.addEventListener("click", () => copiar(numero, b));
+      li.appendChild(b);
+      ul.appendChild(li);
     });
+    box.appendChild(ul);
+  } else {
+    const ul = document.createElement("ul");
+    ul.className = "grupos";
+    gradePronta.grupos.forEach((g) => {
+      const li = document.createElement("li");
+      li.innerHTML = '<div><strong><span class="n">' + String(g.n).padStart(2, "0") + '</span>' + g.nome + '</strong><br><small>Dezenas ' + g.faixa + '</small></div><div><strong>' + g.count + '</strong><br><small>na base</small></div>';
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  }
+}
 
-    function initializeApp() {
-        try {
-            hideAllSections();
-            if (dropdownPalpite) {
-                populateDropdownPalpite();
-            } else {
-                console.error('dropdownPalpite não encontrado');
-            }
-            if (palpiteIcon && modoPalpiteSection) {
-                palpiteIcon.click();
-            } else {
-                console.error('palpiteIcon ou modoPalpiteSection não encontrado');
-                if (modoPalpiteSection) {
-                    showSection(modoPalpiteSection);
-                }
-            }
-        } catch (error) {
-            console.error('Erro na inicialização:', error);
-        }
-    }
+function desenharAcertos() {
+  const hits = parseHits(palpites[loteria].frases);
+  const contagem = {
+    todos: hits.length,
+    Milhar: hits.filter((h) => h.kind === "Milhar").length,
+    Centena: hits.filter((h) => h.kind === "Centena").length,
+    Dezena: hits.filter((h) => h.kind === "Dezena").length,
+  };
+  document.getElementById("acertos-meta").textContent = "Registros antigos de " + loteria + ". Não é resultado ao vivo.";
+  const filtros = document.getElementById("filtros");
+  filtros.innerHTML = "";
+  ["todos", "Milhar", "Centena", "Dezena"].forEach((id) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip" + (filtro === id ? " ativo" : "");
+    b.textContent = (id === "todos" ? "Todos" : id) + " " + contagem[id];
+    b.addEventListener("click", () => { filtro = id; desenharAcertos(); });
+    filtros.appendChild(b);
+  });
+  const lista = document.getElementById("acertos");
+  lista.innerHTML = "";
+  const visiveis = filtro === "todos" ? hits : hits.filter((h) => h.kind === filtro);
+  if (!visiveis.length) {
+    const li = document.createElement("li");
+    li.textContent = "Nenhum registro dessa modalidade nesta extração.";
+    lista.appendChild(li);
+    return;
+  }
+  visiveis.forEach((hit) => {
+    const li = document.createElement("li");
+    const tipo = document.createElement("div");
+    tipo.className = "hit-tipo";
+    tipo.innerHTML = "<span></span><b></b>";
+    tipo.querySelector("span").textContent = hit.kind;
+    tipo.querySelector("b").textContent = hit.number;
+    const corpo = document.createElement("div");
+    corpo.className = "hit-corpo";
+    corpo.innerHTML = "<p></p><small></small>";
+    corpo.querySelector("p").textContent = hit.prize || "Prêmio não informado";
+    corpo.querySelector("small").textContent = hit.context;
+    li.append(tipo, corpo);
+    lista.appendChild(li);
+  });
+}
 
-    initializeApp();
+function desenharBancas() {
+  const lista = document.getElementById("lista-bancas");
+  lista.innerHTML = "";
+  BANCAS.forEach((banca) => {
+    const card = document.createElement("article");
+    card.className = "painel banca";
+    card.innerHTML = '<div class="banca-txt"><span class="banca-id"></span><div><h2></h2><p class="meta"></p><ul class="selos"></ul></div></div><div class="acoes"></div>';
+    card.querySelector(".banca-id").textContent = banca.sigla;
+    card.querySelector("h2").textContent = banca.nome;
+    card.querySelector(".meta").textContent = banca.resumo;
+    banca.notas.forEach((nota) => {
+      const li = document.createElement("li");
+      li.textContent = nota;
+      card.querySelector(".selos").appendChild(li);
+    });
+    const abrir = document.createElement("button");
+    abrir.type = "button";
+    abrir.className = "btn";
+    abrir.textContent = bancaAberta === banca.id ? "Fechar mesa" : "Abrir na mesa";
+    abrir.addEventListener("click", () => {
+      bancaAberta = bancaAberta === banca.id ? null : banca.id;
+      desenharBancas();
+    });
+    const fora = document.createElement("a");
+    fora.className = "btn secundario";
+    fora.href = banca.href;
+    fora.target = "_blank";
+    fora.rel = "noreferrer";
+    fora.textContent = "Nova aba";
+    card.querySelector(".acoes").append(abrir, fora);
+    lista.appendChild(card);
+  });
+  const mesa = document.getElementById("mesa-banca");
+  mesa.innerHTML = "";
+  const aberta = BANCAS.find((b) => b.id === bancaAberta);
+  if (!aberta) return;
+  const frame = document.createElement("section");
+  frame.className = "moldura";
+  frame.innerHTML = '<header><div><p class="eyebrow">Parceiro externo</p><h2></h2></div><button type="button" class="btn secundario">Fechar</button></header>';
+  frame.querySelector("h2").textContent = aberta.nome;
+  frame.querySelector("button").addEventListener("click", () => { bancaAberta = null; desenharBancas(); });
+  const iframe = document.createElement("iframe");
+  iframe.title = aberta.nome;
+  iframe.src = aberta.href;
+  iframe.allow = "clipboard-read; clipboard-write";
+  frame.appendChild(iframe);
+  mesa.appendChild(frame);
+}
+
+function render() {
+  const base = palpites[loteria];
+  const info = META[loteria] || { horario: "" };
+  document.getElementById("loteria-nome").textContent = loteria;
+  document.getElementById("loteria-meta").textContent =
+    (base ? base.palpites.length + " milhares na base" : "Base indisponível") +
+    (info.horario ? " · " + info.horario : "") +
+    (temAcesso() ? " · acesso liberado" : " · grade por R$ 18,00");
+  desenharLoterias();
+  desenharGrade();
+  desenharAcertos();
+  desenharBancas();
+}
+
+document.querySelectorAll("[data-vista]").forEach((btn) => {
+  btn.addEventListener("click", () => mostrarVista(btn.getAttribute("data-vista")));
 });
+
+document.getElementById("montar").addEventListener("click", () => {
+  if (!temAcesso()) {
+    if (typeof createModal === "function") createModal();
+    return;
+  }
+  const botao = document.getElementById("montar");
+  botao.disabled = true;
+  botao.textContent = "Separando a grade…";
+  setTimeout(() => {
+    gradePronta = montar(loteria);
+    modo = "milhar";
+    botao.disabled = false;
+    render();
+  }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 500);
+});
+
+document.getElementById("compartilhar").addEventListener("click", async () => {
+  const dados = { title: "SuperBancas", text: "Palpite da extração " + loteria + " na mesa SuperBancas.", url: location.href };
+  if (navigator.share) {
+    try { await navigator.share(dados); } catch (e) {}
+    return;
+  }
+  copiar(location.href);
+});
+
+const params = new URLSearchParams(location.search);
+if (params.get("access") === "privileged") {
+  localStorage.setItem("privilegeAccess", "true");
+  params.delete("access");
+  const resto = params.toString();
+  history.replaceState(null, "", location.pathname + (resto ? "?" + resto : "") + location.hash);
+}
+
+const vistaInicial = (location.hash || "#palpites").slice(1);
+mostrarVista(["bancas", "metodo", "sobre"].includes(vistaInicial) ? vistaInicial : "palpites");
+render();
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js").catch(() => {});
+}
